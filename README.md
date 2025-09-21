@@ -6,12 +6,10 @@ This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. 
 
 This project includes code from the following sources:
 
-- **OneLoneCoder**'s repository, licensed under GPLv3.  
-  - Used for the **3D rendering of models** and related algorithms.  
+- **OneLoneCoder**'s repository, licensed under GPLv3.
   - Original source: [OneLoneCoder GitHub Repo](https://github.com/OneLoneCoder/videos)  
 
-- **DanZaidan**'s repository. (No license/attribution required, but included here for transparency.)  
-  - Handles low-level window management and pixel-buffer rendering by directly manipulating framebuffer memory and using StretchDIBits for efficient blitting to the window.
+- **DanZaidan**'s repository.
   - Original source: [DanZaidan GitHub Repo](https://github.com/DanZaidan/pong_learn_programming)  
 
 ## 3DGameEngine

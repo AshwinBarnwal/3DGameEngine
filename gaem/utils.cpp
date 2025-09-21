@@ -38,3 +38,8 @@ inline void
 ShowCursorAgain() {
     while (ShowCursor(TRUE) < 0);
 }
+
+inline void 
+DebugLog(const std::string& msg) {
+    OutputDebugStringA((msg + "\n").c_str());
+}

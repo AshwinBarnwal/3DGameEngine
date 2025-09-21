@@ -9,6 +9,8 @@
 #include <list>
 #include <omp.h>
 #include <execution>
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
 #include "utils.cpp"
 
 using namespace std;

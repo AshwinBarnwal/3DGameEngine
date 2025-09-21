@@ -2,69 +2,28 @@ global_variable float render_scale = 0.01f;
 
 u32 palette[6] = {0xffff00, 0x00ffff, 0xff00ff, 0xff0000, 0x00ff00, 0x0000ff};
 
-struct TextureSprite
+struct Texture
 {
-	int width = 0;
-	int height = 0;
-	std::vector<uint32_t> pixels; // 0x00RRGGBB
-
-	TextureSprite() = default;
-
-	explicit TextureSprite(const std::string& filename)
+	vector<u32> img;
+	int width, height, channel;
+	
+	u32 sample(float u, float v)
 	{
-		load(filename);
-	}
+		if (u < 0) u = 0.0f; if (u > 1) u = 1.0f;
+		if (v < 0) v = 0.0f; if (v > 1) v = 1.0f;
 
-	bool load(const std::string& filename)
-	{
-		std::ifstream file(filename, std::ios::binary);
-		if (!file.is_open()) return false;
+		int x = (int)(u * (width - 1));
+		int y = (int)(v * (height - 1));
 
-		std::string magic;
-		file >> magic;
-		if (magic != "P6") return false;
-
-		file >> width >> height;
-		int max_val;
-		file >> max_val;
-		file.ignore(1); // skip one whitespace character (newline after max_val)
-
-		if (width <= 0 || height <= 0 || max_val != 255) return false;
-
-		pixels.resize(width * height);
-
-		for (int i = 0; i < width * height; ++i)
-		{
-			unsigned char rgb[3];
-			file.read(reinterpret_cast<char*>(rgb), 3);
-			// Format: 0x00RRGGBB
-			pixels[i] = (rgb[0] << 16) | (rgb[1] << 8) | (rgb[2]);
-		}
-
-		return true;
-	}
-
-	inline uint32_t SampleColour(float u, float v) const
-	{
-		// Clamp or wrap UV to [0,1)
-		u = u - std::floor(u);
-		v = v - std::floor(v);
-
-		int x = static_cast<int>(u * width);
-		int y = static_cast<int>(v * height);
-
-		x = min(max(x, 0), width - 1);
-		y = min(max(y, 0), height - 1);
-
-		return pixels[y * width + x];
+		return img[y * width + x];
 	}
 };
 
 struct vec2d
 {
-	float u, v, w;
+	float u, v, w = 1.0f;
 	vec2d(float u1, float v1) : u(u1), v(v1) {}
-	vec2d() : u(0.0f), v(0.0f), w(1.0f) {}
+	vec2d() : u(0.0f), v(0.0f) {}
 };
 
 struct vec3d
@@ -158,8 +117,8 @@ struct mesh
 				const vec3d& v3 = verts[f[2] - 1];
 
 				float h = (v1.y + v2.y + v3.y) / 3.0f;
-
-				uint32_t col = height_to_rgb(h);
+				u32 col = 0xffffff;
+				//col = height_to_rgb(h);
 
 				tris.push_back(triangle(v1, v2, v3, col));
 			}
@@ -524,7 +483,7 @@ internal void clear_screen(u32 color)
 			for (int x = 0; x < render_state.width; ++x)
 				
 			{
-				row[x] = color;
+				row[x] = color + y/10;
 				//pDepthBuffer[y*render_state.width+x]=0.0f;
 			}
 		}
@@ -640,14 +599,6 @@ fill_triangle(int x1, int y1, int x2, int y2, int x3, int y3, u32 color)
 	if (y1 > y3) { swap(x1, x3); swap(y1, y3); }
 	if (y2 > y3) { swap(x2, x3); swap(y2, y3); }
 
-	// Clamping
-	//x1 = clamp(0, x1, render_state.width - 1);
-	//y1 = clamp(0, y1, render_state.height - 1);
-	//x2 = clamp(0, x2, render_state.width - 1);
-	//y2 = clamp(0, y2, render_state.height - 1);
-	//x3 = clamp(0, x3, render_state.width - 1);
-	//y3 = clamp(0, y3, render_state.height - 1);
-
 	// Edge cases
 	if (y1 == y2 && y2 == y3) return; // All points on same line, no area to fill
 
@@ -690,173 +641,152 @@ fill_triangle(int x1, int y1, int x2, int y2, int x3, int y3, u32 color)
 	}
 }
 
+internal void
+draw_image(Texture &tex)
+{
+#pragma omp parallel for
+	for (int y = 0; y < render_state.height; ++y)
+	{
+		u32* row = (u32*)render_state.memory + y * render_state.width;
+	    int src_y = y * tex.height / render_state.height;
+		for (int x = 0; x < render_state.width; ++x)
+		{
+			row[x] = tex.img[src_y * tex.width + tex.width * x / render_state.width];
+			//pDepthBuffer[y*render_state.width+x]=0.0f;
+		}
+	}
+}
+internal void 
+texture_triangle(
+	int x1, int y1, float u1, float v1, float w1,
+	int x2, int y2, float u2, float v2, float w2,
+	int x3, int y3, float u3, float v3, float w3,
+	Texture* tex)
+{
+	//OutputDebugStringA("main function CALLED\n");
+	// Sort vertices by y
+	if (y2 < y1) { swap(y1, y2); swap(x1, x2); swap(u1, u2); swap(v1, v2); swap(w1, w2); }
+	if (y3 < y1) { swap(y1, y3); swap(x1, x3); swap(u1, u3); swap(v1, v3); swap(w1, w3); }
+	if (y3 < y2) { swap(y2, y3); swap(x2, x3); swap(u2, u3); swap(v2, v3); swap(w2, w3); }
 
-//internal void 
-//texture_triangle(int x1, int y1, float u1, float v1, float w1,
-//	int x2, int y2, float u2, float v2, float w2,
-//	int x3, int y3, float u3, float v3, float w3,
-//	olcSprite* tex)
-//{
-//	if (y2 < y1)
-//	{
-//		swap(y1, y2);
-//		swap(x1, x2);
-//		swap(u1, u2);
-//		swap(v1, v2);
-//		swap(w1, w2);
-//	}
-//
-//	if (y3 < y1)
-//	{
-//		swap(y1, y3);
-//		swap(x1, x3);
-//		swap(u1, u3);
-//		swap(v1, v3);
-//		swap(w1, w3);
-//	}
-//
-//	if (y3 < y2)
-//	{
-//		swap(y2, y3);
-//		swap(x2, x3);
-//		swap(u2, u3);
-//		swap(v2, v3);
-//		swap(w2, w3);
-//	}
-//
-//	int dy1 = y2 - y1;
-//	int dx1 = x2 - x1;
-//	float dv1 = v2 - v1;
-//	float du1 = u2 - u1;
-//	float dw1 = w2 - w1;
-//
-//	int dy2 = y3 - y1;
-//	int dx2 = x3 - x1;
-//	float dv2 = v3 - v1;
-//	float du2 = u3 - u1;
-//	float dw2 = w3 - w1;
-//
-//	float tex_u, tex_v, tex_w;
-//
-//	float dax_step = 0, dbx_step = 0,
-//		du1_step = 0, dv1_step = 0,
-//		du2_step = 0, dv2_step = 0,
-//		dw1_step = 0, dw2_step = 0;
-//
-//	if (dy1) dax_step = dx1 / (float)abs(dy1);
-//	if (dy2) dbx_step = dx2 / (float)abs(dy2);
-//
-//	if (dy1) du1_step = du1 / (float)abs(dy1);
-//	if (dy1) dv1_step = dv1 / (float)abs(dy1);
-//	if (dy1) dw1_step = dw1 / (float)abs(dy1);
-//
-//	if (dy2) du2_step = du2 / (float)abs(dy2);
-//	if (dy2) dv2_step = dv2 / (float)abs(dy2);
-//	if (dy2) dw2_step = dw2 / (float)abs(dy2);
-//
-//	if (dy1)
-//	{
-//		for (int i = y1; i <= y2; i++)
-//		{
-//			int ax = x1 + (float)(i - y1) * dax_step;
-//			int bx = x1 + (float)(i - y1) * dbx_step;
-//
-//			float tex_su = u1 + (float)(i - y1) * du1_step;
-//			float tex_sv = v1 + (float)(i - y1) * dv1_step;
-//			float tex_sw = w1 + (float)(i - y1) * dw1_step;
-//
-//			float tex_eu = u1 + (float)(i - y1) * du2_step;
-//			float tex_ev = v1 + (float)(i - y1) * dv2_step;
-//			float tex_ew = w1 + (float)(i - y1) * dw2_step;
-//
-//			if (ax > bx)
-//			{
-//				swap(ax, bx);
-//				swap(tex_su, tex_eu);
-//				swap(tex_sv, tex_ev);
-//				swap(tex_sw, tex_ew);
-//			}
-//
-//			tex_u = tex_su;
-//			tex_v = tex_sv;
-//			tex_w = tex_sw;
-//
-//			float tstep = 1.0f / ((float)(bx - ax));
-//			float t = 0.0f;
-//
-//			for (int j = ax; j < bx; j++)
-//			{
-//				tex_u = (1.0f - t) * tex_su + t * tex_eu;
-//				tex_v = (1.0f - t) * tex_sv + t * tex_ev;
-//				tex_w = (1.0f - t) * tex_sw + t * tex_ew;
-//				if (tex_w > pDepthBuffer[i * render_state.width + j])
-//				{
-//					Draw(j, i, tex->SampleGlyph(tex_u / tex_w, tex_v / tex_w), tex->SampleColour(tex_u / tex_w, tex_v / tex_w));
-//					pDepthBuffer[i * render_state.width + j] = tex_w;
-//				}
-//				t += tstep;
-//			}
-//
-//		}
-//	}
-//
-//	dy1 = y3 - y2;
-//	dx1 = x3 - x2;
-//	dv1 = v3 - v2;
-//	du1 = u3 - u2;
-//	dw1 = w3 - w2;
-//
-//	if (dy1) dax_step = dx1 / (float)abs(dy1);
-//	if (dy2) dbx_step = dx2 / (float)abs(dy2);
-//
-//	du1_step = 0, dv1_step = 0;
-//	if (dy1) du1_step = du1 / (float)abs(dy1);
-//	if (dy1) dv1_step = dv1 / (float)abs(dy1);
-//	if (dy1) dw1_step = dw1 / (float)abs(dy1);
-//
-//	if (dy1)
-//	{
-//		for (int i = y2; i <= y3; i++)
-//		{
-//			int ax = x2 + (float)(i - y2) * dax_step;
-//			int bx = x1 + (float)(i - y1) * dbx_step;
-//
-//			float tex_su = u2 + (float)(i - y2) * du1_step;
-//			float tex_sv = v2 + (float)(i - y2) * dv1_step;
-//			float tex_sw = w2 + (float)(i - y2) * dw1_step;
-//
-//			float tex_eu = u1 + (float)(i - y1) * du2_step;
-//			float tex_ev = v1 + (float)(i - y1) * dv2_step;
-//			float tex_ew = w1 + (float)(i - y1) * dw2_step;
-//
-//			if (ax > bx)
-//			{
-//				swap(ax, bx);
-//				swap(tex_su, tex_eu);
-//				swap(tex_sv, tex_ev);
-//				swap(tex_sw, tex_ew);
-//			}
-//
-//			tex_u = tex_su;
-//			tex_v = tex_sv;
-//			tex_w = tex_sw;
-//
-//			float tstep = 1.0f / ((float)(bx - ax));
-//			float t = 0.0f;
-//
-//			for (int j = ax; j < bx; j++)
-//			{
-//				tex_u = (1.0f - t) * tex_su + t * tex_eu;
-//				tex_v = (1.0f - t) * tex_sv + t * tex_ev;
-//				tex_w = (1.0f - t) * tex_sw + t * tex_ew;
-//
-//				if (tex_w > pDepthBuffer[i * render_state.width + j])
-//				{
-//					Draw(j, i, tex->SampleGlyph(tex_u / tex_w, tex_v / tex_w), tex->SampleColour(tex_u / tex_w, tex_v / tex_w));
-//					pDepthBuffer[i * render_state.width + j] = tex_w;
-//				}
-//				t += tstep;
-//			}
-//		}
-//	}
-//}
+	int dy1 = y2 - y1;
+	int dx1 = x2 - x1;
+	float dv1 = v2 - v1;
+	float du1 = u2 - u1;
+	float dw1 = w2 - w1;
+
+	int dy2 = y3 - y1;
+	int dx2 = x3 - x1;
+	float dv2 = v3 - v1;
+	float du2 = u3 - u1;
+	float dw2 = w3 - w1;
+
+	float dax_step = 0, dbx_step = 0;
+	float du1_step = 0, dv1_step = 0, dw1_step = 0;
+	float du2_step = 0, dv2_step = 0, dw2_step = 0;
+
+	if (dy1) dax_step = dx1 / (float)abs(dy1);
+	if (dy2) dbx_step = dx2 / (float)abs(dy2);
+
+	if (dy1) { du1_step = du1 / (float)abs(dy1); dv1_step = dv1 / (float)abs(dy1); dw1_step = dw1 / (float)abs(dy1); }
+	if (dy2) { du2_step = du2 / (float)abs(dy2); dv2_step = dv2 / (float)abs(dy2); dw2_step = dw2 / (float)abs(dy2); }
+
+	auto put_pixel = [&](int x, int y, u32 color) {
+		if (x < 0 || x >= render_state.width || y < 0 || y >= render_state.height) return;
+		((u32*)render_state.memory)[y * render_state.width + x] = color;
+	};
+
+	if (dy1)
+	{
+		//OutputDebugStringA("upper half CALLED\n");
+		for (int i = y1; i <= y2; i++)
+		{
+			int ax = x1 + (float)(i - y1) * dax_step;
+			int bx = x1 + (float)(i - y1) * dbx_step;
+
+			float tex_su = u1 + (float)(i - y1) * du1_step;
+			float tex_sv = v1 + (float)(i - y1) * dv1_step;
+			float tex_sw = w1 + (float)(i - y1) * dw1_step;
+
+			float tex_eu = u1 + (float)(i - y1) * du2_step;
+			float tex_ev = v1 + (float)(i - y1) * dv2_step;
+			float tex_ew = w1 + (float)(i - y1) * dw2_step;
+
+			if (ax > bx) { swap(ax, bx); swap(tex_su, tex_eu); swap(tex_sv, tex_ev); swap(tex_sw, tex_ew); }
+
+			float tstep = (bx - ax != 0) ? 1.0f / (float)(bx - ax) : 1.0f;
+			float t = 0.0f;
+
+			for (int j = ax; j < bx; j++)
+			{
+				float tex_u = (1.0f - t) * tex_su + t * tex_eu;
+				float tex_v = (1.0f - t) * tex_sv + t * tex_ev;
+				float tex_w = (1.0f - t) * tex_sw + t * tex_ew;
+
+				// Sample texture (perspective correct)
+				u32 color = tex->sample(tex_u / tex_w, tex_v / tex_w);
+
+				put_pixel(j, i, color);
+
+				t += tstep;
+			}
+		}
+	}
+
+	// Lower part of the triangle
+	dy1 = y3 - y2;
+	dx1 = x3 - x2;
+	dv1 = v3 - v2;
+	du1 = u3 - u2;
+	dw1 = w3 - w2;
+
+	if (dy1) dax_step = dx1 / (float)abs(dy1);
+	if (dy2) dbx_step = dx2 / (float)abs(dy2);
+
+	if (dy1) { du1_step = du1 / (float)abs(dy1); dv1_step = dv1 / (float)abs(dy1); dw1_step = dw1 / (float)abs(dy1); }
+
+	if (dy1)
+	{
+		//OutputDebugStringA("lower half CALLED\n");
+		for (int i = y2; i <= y3; i++)
+		{
+			int ax = x2 + (float)(i - y2) * dax_step;
+			int bx = x1 + (float)(i - y1) * dbx_step;
+
+			float tex_su = u2 + (float)(i - y2) * du1_step;
+			float tex_sv = v2 + (float)(i - y2) * dv1_step;
+			float tex_sw = w2 + (float)(i - y2) * dw1_step;
+
+			float tex_eu = u1 + (float)(i - y1) * du2_step;
+			float tex_ev = v1 + (float)(i - y1) * dv2_step;
+			float tex_ew = w1 + (float)(i - y1) * dw2_step;
+
+			if (ax > bx) { swap(ax, bx); swap(tex_su, tex_eu); swap(tex_sv, tex_ev); swap(tex_sw, tex_ew); }
+
+			float tstep = (bx - ax != 0) ? 1.0f / (float)(bx - ax) : 1.0f;
+			float t = 0.0f;
+
+			for (int j = ax; j < bx; j++)
+			{
+				float tex_u = (1.0f - t) * tex_su + t * tex_eu;
+				float tex_v = (1.0f - t) * tex_sv + t * tex_ev;
+				float tex_w = (1.0f - t) * tex_sw + t * tex_ew;
+
+				u32 color = tex->sample(tex_u / tex_w, tex_v / tex_w);
+
+				put_pixel(j, i, color);
+
+				t += tstep;
+			}
+		}
+	}
+}
+
+inline void texture_triangle(const triangle& t, Texture* tex) {
+	texture_triangle(
+		t.p[0].x, t.p[0].y, t.t[0].u, t.t[0].v, t.t[0].w,
+		t.p[1].x, t.p[1].y, t.t[1].u, t.t[1].v, t.t[1].w,
+		t.p[2].x, t.p[2].y, t.t[2].u, t.t[2].v, t.t[2].w,
+		tex
+	);
+}

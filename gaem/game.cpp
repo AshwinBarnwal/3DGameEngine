@@ -15,10 +15,14 @@ vec3d vCamera;
 vec3d vLookDir;
 float fYaw;
 float fTheta;
+float fPitch;
+
+Texture tex;
+unsigned char* img;
 
 Light gLights[] = {
     { Vector_Normalize({  0.0f,  0.0f, -1.0f }), 1.0f },  // key light
-    { Vector_Normalize({ 0.0f, 0.0f, 1.0f }), 0.2f },  // fill light
+    { Vector_Normalize({ 0.0f, 1.0f, 1.0f }), 0.2f },  // fill light
     { Vector_Normalize({  -1.0f,  0.0f, -1.0f }), 0.3f }   // rim light
 };
 
@@ -27,35 +31,59 @@ initialize_game()
 {
     pDepthBuffer = new float[render_state.width * render_state.height];
 	matProj = Matrix_MakeProjection(90.0f, (float)render_state.height / (float)render_state.width, 0.1f, 1000.0f);
-    //meshCube.tris = {
+    meshCube.tris = {
 
-    //    // SOUTH
-    //    triangle(vec3d(0.0f, 0.0f, 0.0f),    vec3d(0.0f, 1.0f, 0.0f),    vec3d(1.0f, 1.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
-    //    triangle(vec3d(0.0f, 0.0f, 0.0f),    vec3d(1.0f, 1.0f, 0.0f),    vec3d(1.0f, 0.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
+        // SOUTH
+        triangle(vec3d(0.0f, 0.0f, 0.0f),    vec3d(0.0f, 1.0f, 0.0f),    vec3d(1.0f, 1.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
+        triangle(vec3d(0.0f, 0.0f, 0.0f),    vec3d(1.0f, 1.0f, 0.0f),    vec3d(1.0f, 0.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
 
-    //    // EAST                                                      
-    //    triangle(vec3d(1.0f, 0.0f, 0.0f),    vec3d(1.0f, 1.0f, 0.0f),    vec3d(1.0f, 1.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
-    //    triangle(vec3d(1.0f, 0.0f, 0.0f),    vec3d(1.0f, 1.0f, 1.0f),    vec3d(1.0f, 0.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
+        // EAST                                                      
+        triangle(vec3d(1.0f, 0.0f, 0.0f),    vec3d(1.0f, 1.0f, 0.0f),    vec3d(1.0f, 1.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
+        triangle(vec3d(1.0f, 0.0f, 0.0f),    vec3d(1.0f, 1.0f, 1.0f),    vec3d(1.0f, 0.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
 
-    //    // NORTH                                                     
-    //    triangle(vec3d(1.0f, 0.0f, 1.0f),    vec3d(1.0f, 1.0f, 1.0f),    vec3d(0.0f, 1.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
-    //    triangle(vec3d(1.0f, 0.0f, 1.0f),    vec3d(0.0f, 1.0f, 1.0f),    vec3d(0.0f, 0.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
+        // NORTH                                                     
+        triangle(vec3d(1.0f, 0.0f, 1.0f),    vec3d(1.0f, 1.0f, 1.0f),    vec3d(0.0f, 1.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
+        triangle(vec3d(1.0f, 0.0f, 1.0f),    vec3d(0.0f, 1.0f, 1.0f),    vec3d(0.0f, 0.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
 
-    //    // WEST                                                      
-    //    triangle(vec3d(0.0f, 0.0f, 1.0f),    vec3d(0.0f, 1.0f, 1.0f),    vec3d(0.0f, 1.0f, 0.0f) ,vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
-    //    triangle(vec3d(0.0f, 0.0f, 1.0f),    vec3d(0.0f, 1.0f, 0.0f),    vec3d(0.0f, 0.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
+        // WEST                                                      
+        triangle(vec3d(0.0f, 0.0f, 1.0f),    vec3d(0.0f, 1.0f, 1.0f),    vec3d(0.0f, 1.0f, 0.0f) ,vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
+        triangle(vec3d(0.0f, 0.0f, 1.0f),    vec3d(0.0f, 1.0f, 0.0f),    vec3d(0.0f, 0.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
 
-    //    // TOP                                                       
-    //    triangle(vec3d(0.0f, 1.0f, 0.0f),    vec3d(0.0f, 1.0f, 1.0f),    vec3d(1.0f, 1.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
-    //    triangle(vec3d(0.0f, 1.0f, 0.0f),    vec3d(1.0f, 1.0f, 1.0f),    vec3d(1.0f, 1.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
+        // TOP                                                       
+        triangle(vec3d(0.0f, 1.0f, 0.0f),    vec3d(0.0f, 1.0f, 1.0f),    vec3d(1.0f, 1.0f, 1.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
+        triangle(vec3d(0.0f, 1.0f, 0.0f),    vec3d(1.0f, 1.0f, 1.0f),    vec3d(1.0f, 1.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
 
-    //    // BOTTOM                                                    
-    //    triangle(vec3d(1.0f, 0.0f, 1.0f),    vec3d(0.0f, 0.0f, 1.0f),    vec3d(0.0f, 0.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
-    //    triangle(vec3d(1.0f, 0.0f, 1.0f),    vec3d(0.0f, 0.0f, 0.0f),    vec3d(1.0f, 0.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
+        // BOTTOM                                                    
+        triangle(vec3d(1.0f, 0.0f, 1.0f),    vec3d(0.0f, 0.0f, 1.0f),    vec3d(0.0f, 0.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(0.0f, 0.0f), vec2d(1.0f, 0.0f)),
+        triangle(vec3d(1.0f, 0.0f, 1.0f),    vec3d(0.0f, 0.0f, 0.0f),    vec3d(1.0f, 0.0f, 0.0f) , vec2d(0.0f, 1.0f), vec2d(1.0f, 0.0f), vec2d(1.0f, 1.0f)),
 
-    //    };
-    //return true;
-	return meshCube.LoadFromObjectFile("utah.obj"); 
+        };
+
+    img = stbi_load("resources/tex/red-brick.png", &tex.width, &tex.height, &tex.channel, 0);
+    if (!img) return false;
+    DebugLog("Channel count " + to_string(tex.channel));
+    tex.img.resize(tex.width * tex.height);
+
+    for (int i = 0; i < tex.width * tex.height; ++i) {
+        uint8_t r, g, b;
+
+        if (tex.channel >= 3) {
+            r = img[i * tex.channel + 0];
+            g = img[i * tex.channel + 1];
+            b = img[i * tex.channel + 2];
+        }
+        else if (tex.channel == 1) {
+            r = g = b = img[i]; // grayscale
+        }
+        else {
+            r = g = b = 0;
+        }
+
+        tex.img[i] = (r << 16) | (g << 8) | b; // 0x00RRGGBB
+    }
+    stbi_image_free(img);
+    return true;
+	return meshCube.LoadFromObjectFile("resources/obj/mountains.obj"); 
 }
 
 internal void
@@ -76,8 +104,8 @@ simulate_player(float* p, float* dp, float ddp, float dt) {
 
 internal void
 simulate_game(Input* input, float dt) {
-	
-	clear_screen(0x000000);
+    clear_screen(0x000000);
+    //draw_image(tex);
 	cursorx += 0.1 * (input->cursor_pos.x - cursor_origin.x);
 	cursory -= 0.1*(input->cursor_pos.y-cursor_origin.y);
 	if (is_down(BUTTON_UP)) vCamera.y += 8.0f * dt;
@@ -92,9 +120,11 @@ simulate_game(Input* input, float dt) {
 	
 	if (is_down(BUTTON_A)) fYaw += 2.0f * dt;
 	if (is_down(BUTTON_D)) fYaw -= 2.0f * dt;
-	
+    fYaw -= 0.01f *(input->cursor_pos.x - cursor_origin.x);
+    fPitch += 0.01f * (input->cursor_pos.y - cursor_origin.y);
+    fPitch = std::clamp(fPitch, -1.5f, 1.5f);
 	mat4x4 matRotZ, matRotX;
-	//fTheta += 1.0f * dt;
+	fTheta += 1.0f * dt;
 
 	matRotZ = Matrix_MakeRotationZ(fTheta * 0.5f);
 	matRotX = Matrix_MakeRotationX(fTheta);
@@ -111,7 +141,9 @@ simulate_game(Input* input, float dt) {
 	//vLookDir = { 0, 0, 1 };
 	vec3d vUp = { 0, 1, 0 };
 	vec3d vTarget = { 0, 0, 1 };
-	mat4x4 matCameraRot = Matrix_MakeRotationY(fYaw);
+    mat4x4 matPitch = Matrix_MakeRotationX(fPitch);
+    mat4x4 matYaw = Matrix_MakeRotationY(fYaw);
+    mat4x4 matCameraRot = Matrix_MultiplyMatrix(matPitch, matYaw);
 	vLookDir = Matrix_MultiplyVector(matCameraRot, vTarget);
 	vTarget = Vector_Add(vCamera, vLookDir);
 
@@ -153,9 +185,9 @@ simulate_game(Input* input, float dt) {
                     float dp = max(0.0f, Vector_DotProduct(normal, gLights[i].dir));
                     totalLum += dp * gLights[i].intensity;
                 }
-                //vec3d light_direction = { cursorx * 0.1f, cursory * 0.0f, -1.0f };
+                //vec3d light_direction = { cursorx * 0.03f, cursory * 0.03f, -1.0f };
                 //light_direction = Vector_Normalize(light_direction);
-                //float dp = max(0.1f, Vector_DotProduct(light_direction, normal));
+                //totalLum = max(0.1f, Vector_DotProduct(light_direction, normal));
                 triTransformed.col = get_color(triTransformed, totalLum);
                 //triTransformed.col = triTransformed.base;
                 triViewed.p[0] = Matrix_MultiplyVector(matView, triTransformed.p[0]);
@@ -256,11 +288,12 @@ simulate_game(Input* input, float dt) {
             }
             nNewTriangles = (int)listTriangles.size();
         }
-
         for (auto& t : listTriangles)
-            fill_triangle(t.p[0].x, t.p[0].y, t.p[1].x, t.p[1].y, t.p[2].x, t.p[2].y, t.col);
+        {
+            texture_triangle(t, &tex);
+            //fill_triangle(t.p[0].x, t.p[0].y, t.p[1].x, t.p[1].y, t.p[2].x, t.p[2].y, t.col);
             //draw_triangle_new(t.p[0].x, t.p[0].y, t.p[1].x, t.p[1].y, t.p[2].x, t.p[2].y, 0xffffff, 2);
+        }
     }
-
-    draw_rect(cursorx, cursory, 1.0f, 1.0f, 0xffffff);
+    //draw_rect(cursorx, cursory, 1.0f, 1.0f, 0xffffff);
 }

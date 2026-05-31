@@ -43,48 +43,27 @@ struct triangle
 {
 	vec3d p[3];
 	vec2d t[3];
+	u8 texID = 255; //255 means no texture
 	u32    base = 0xffffff;   // default stays fine
 	u32    col;
 
 	triangle(const vec3d& a, const vec3d& b, const vec3d& c, u32 color = 0xffffff)
 		: p{ a, b, c }, base(color) {}
 
-	triangle(const vec3d& a, const vec3d& b, const vec3d& c, const vec2d& u, const vec2d& v, const vec2d& w,   u32 color = 0xffffff)
-		: p{ a,b,c }, t{ u,v,w }, base(color) {}
+	triangle(const vec3d& a, const vec3d& b, const vec3d& c, const vec2d& u, const vec2d& v, const vec2d& w)
+		: p{ a,b,c }, t{ u,v,w } {}
+
+	triangle(const vec3d& a, const vec3d& b, const vec3d& c, const vec2d& u, const vec2d& v, const vec2d& w, const u8 ID)
+		: p{ a,b,c }, t{ u,v,w }, texID(ID) {}
+
 	triangle() = default;
 };
 
-inline u32 height_to_rgb(float h)
-{
-	float ma = 1.3f;
-	h = std::clamp(h, 0.f, ma*2.0f);
-
-	u8 r{}, g{}, b{};
-
-	if (h <= ma) {
-		float t = h/ma;
-		r = static_cast<uint8_t>(255 * (1.0f - t));
-		g = static_cast<uint8_t>(255 * t);
-		b = 0;
-	}
-	else {
-		float t = (h - ma)/ma;
-		r = 0;
-		g = static_cast<u8>(255 * (1.0f - t));
-		b = static_cast<u8>(255 * t);
-	}
-
-	return  (static_cast<u32>(r) << 16) |
-		(static_cast<u32>(g) << 8) |
-		(static_cast<u32>(b));
-}
-
-
-struct mesh
+struct Mesh
 {
 	vector<triangle> tris;
 
-	bool LoadFromObjectFile(string sFilename)
+	/*bool LoadFromObjectFile(string sFilename)
 	{
 		int count = 0;
 		ifstream f(sFilename);
@@ -118,13 +97,100 @@ struct mesh
 
 				float h = (v1.y + v2.y + v3.y) / 3.0f;
 				u32 col = 0xffffff;
-				//col = height_to_rgb(h);
 
 				tris.push_back(triangle(v1, v2, v3, col));
 			}
 		}
 		return true;
+	}*/
+	bool LoadFromObjectFile(string sFilename, bool bHasTexture = false)
+	{
+		ifstream f(sFilename);
+		if (!f.is_open())
+			return false;
+
+		// Local cache of verts
+		vector<vec3d> verts;
+		vector<vec2d> texs;
+
+		while (!f.eof())
+		{
+			char line[128];
+			f.getline(line, 128);
+
+			strstream s;
+			s << line;
+
+			char junk;
+
+			if (line[0] == 'v')
+			{
+				if (line[1] == 't')
+				{
+					vec2d v;
+					s >> junk >> junk >> v.u >> v.v;
+					// v is flipped in obj's
+					v.v = 1.0f - v.v;
+					texs.push_back(v);
+				}
+				else
+				{
+					vec3d v;
+					s >> junk >> v.x >> v.y >> v.z;
+					verts.push_back(v);
+				}
+			}
+
+			if (!bHasTexture)
+			{
+				if (line[0] == 'f')
+				{
+					int f[3];
+					s >> junk >> f[0] >> f[1] >> f[2];
+					tris.push_back({ verts[f[0] - 1], verts[f[1] - 1], verts[f[2] - 1] });
+				}
+			}
+			else
+			{
+				if (line[0] == 'f')
+				{
+					s >> junk;
+
+					string tokens[6];
+					int nTokenCount = -1;
+
+
+					while (!s.eof())
+					{
+						char c = s.get();
+						if (c == ' ' || c == '/')
+							nTokenCount++;
+						else
+							tokens[nTokenCount].append(1, c);
+					}
+
+					tokens[nTokenCount].pop_back();
+
+
+					tris.push_back({ verts[stoi(tokens[0]) - 1], verts[stoi(tokens[2]) - 1], verts[stoi(tokens[4]) - 1],
+						texs[stoi(tokens[1]) - 1], texs[stoi(tokens[3]) - 1], texs[stoi(tokens[5]) - 1] });
+
+				}
+
+			}
+		}
+		return true;
 	}
+};
+
+struct Body
+{
+	string name;
+	u8 meshID;
+	vec3d pos = { 0,0,0 };
+	//mat4x4 rot;
+
+	Body(string n, u8 m) : name(n), meshID(m) {}
 };
 
 struct mat4x4
@@ -723,11 +789,12 @@ texture_triangle(
 				float tex_v = (1.0f - t) * tex_sv + t * tex_ev;
 				float tex_w = (1.0f - t) * tex_sw + t * tex_ew;
 
-				// Sample texture (perspective correct)
-				u32 color = tex->sample(tex_u / tex_w, tex_v / tex_w);
-
-				put_pixel(j, i, color);
-
+				if (tex_w > pDepthBuffer[i*render_state.width+j])
+				{
+					put_pixel(j, i, tex->sample(tex_u / tex_w, tex_v / tex_w));
+					pDepthBuffer[i * render_state.width + j] = tex_w;
+				}
+				
 				t += tstep;
 			}
 		}
@@ -771,10 +838,12 @@ texture_triangle(
 				float tex_u = (1.0f - t) * tex_su + t * tex_eu;
 				float tex_v = (1.0f - t) * tex_sv + t * tex_ev;
 				float tex_w = (1.0f - t) * tex_sw + t * tex_ew;
-
-				u32 color = tex->sample(tex_u / tex_w, tex_v / tex_w);
-
-				put_pixel(j, i, color);
+				
+				if (tex_w > pDepthBuffer[i * render_state.width + j])
+				{
+					put_pixel(j, i, tex->sample(tex_u / tex_w, tex_v / tex_w));
+					pDepthBuffer[i * render_state.width + j] = tex_w;
+				}
 
 				t += tstep;
 			}

@@ -1,5 +1,6 @@
 #define _SILENCE_CXX17_STRSTREAM_DEPRECATION_WARNING
 #include <fstream>
+#include <sstream>
 #include <strstream>
 #include <windows.h>
 #include <vector>
@@ -9,8 +10,12 @@
 #include <list>
 #include <omp.h>
 #include <execution>
+#include <unordered_map>
+#include <filesystem>
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
+#define TINYOBJLOADER_IMPLEMENTATION
+#include <tiny_obj_loader.h>
 #include "utils.cpp"
 
 using namespace std;
@@ -26,9 +31,13 @@ struct Render_State {
 
 global_variable Render_State render_state;
 
+float* pDepthBuffer = nullptr;
+
 #include "platform_common.cpp"
 #include "renderer.cpp"
+#include "manager_structs.cpp"
 #include "game.cpp"
+#include "game_state.cpp"
 
 LRESULT CALLBACK window_callback(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
 	LRESULT result = 0;

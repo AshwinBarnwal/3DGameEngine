@@ -6,18 +6,22 @@ class TextureManager
 public:
     Texture* getTexture(u8 ID)
     {
+        if (ID >= textures.size()) return nullptr;
         return &textures[ID];
     }
 
-    u8 LoadTexture(const string& fullPath, const string& name) {
-        if (textureNameToID.find(name) != textureNameToID.end())
-            return textureNameToID[name];
+    u8 LoadTexture(const string& path) {
+        if (textureNameToID.find(path) != textureNameToID.end())
+            return textureNameToID[path];
+
+        int w, h, ch;
+        unsigned char* img = stbi_load(path.c_str(), &w, &h, &ch, 0);
+        if (!img) {
+            DebugLog("LoadTexture failed: " + path);
+            return 255;
+        }
 
         Texture t;
-        int w, h, ch;
-        unsigned char* img = stbi_load(fullPath.c_str(), &w, &h, &ch, 0);
-        if (!img) throw std::runtime_error("Failed to load texture: " + fullPath);
-
         t.width = w;
         t.height = h;
         t.channel = ch;
@@ -32,120 +36,96 @@ public:
 
         u8 texID = (u8)textures.size();
         textures.push_back(std::move(t));
-        textureNameToID[name] = texID;
+        textureNameToID[path] = texID;
         return texID;
     }
 
-    u8 getTextureID(string name)
-    {
-        return (textureNameToID.find(name) != textureNameToID.end()) ? textureNameToID[name] : 255;
-    }
 };
 
 class MeshManager
 {
     vector<Mesh> meshes;
+    unordered_map<string, u8> meshNameToID;
 public:
-    Mesh& getMesh(u8 id) { return meshes[id]; }
-
-    u8 LoadMesh(const std::string& objPath, bool hasTexture, TextureManager& textureManager)
+    Mesh* getMesh(u8 id)
     {
-        std::ifstream f(objPath);
-        if (!f.is_open())
-            return 255; // error: invalid mesh ID
+        if (id >= meshes.size()) return nullptr;
+        return &meshes[id];
+    }
 
-        std::vector<vec3d> verts;
-        std::vector<vec2d> texs;
-        Mesh t_mesh;
+    u8 LoadMesh(const string& name, TextureManager& textureManager)
+    {
+        if (meshNameToID.find(name) != meshNameToID.end())
+            return meshNameToID[name];
 
-        std::string currentMaterial;
-        u8 currentTexID = 255; // 255 = invalid
+        string folder  = "assets/models/" + name + "/";
+        string objPath = folder + name + ".obj";
 
-        while (!f.eof())
+        tinyobj::attrib_t                attrib;
+        vector<tinyobj::shape_t>         shapes;
+        vector<tinyobj::material_t>      materials;
+        string warn, err;
+
+        bool ok = tinyobj::LoadObj(&attrib, &shapes, &materials,
+                                   &warn, &err,
+                                   objPath.c_str(),
+                                   folder.c_str(),
+                                   true);
+        if (!warn.empty()) DebugLog("LoadMesh warn (" + name + "): " + warn);
+        if (!ok) {
+            DebugLog("LoadMesh tinyobj failed for " + name + ": " + err);
+            return 255;
+        }
+
+        vector<u8> matToTex(materials.size(), 255);
+        for (size_t i = 0; i < materials.size(); ++i)
         {
-            char line[128];
-            f.getline(line, 128);
-            if (line[0] == '\0') continue;
+            const string& tex = materials[i].diffuse_texname;
+            if (tex.empty()) continue;
+            string p = folder + tex;
+            if (!filesystem::exists(p))
+                p = folder + "textures/" + tex;
+            matToTex[i] = textureManager.LoadTexture(p);
+        }
 
-            std::strstream s;
-            s << line;
-
-            char junk;
-
-            if (line[0] == 'v')
+        Mesh mesh;
+        for (const auto& shape : shapes)
+        {
+            size_t idx = 0;
+            for (size_t f = 0; f < shape.mesh.num_face_vertices.size(); ++f)
             {
-                if (line[1] == 't')
-                {
-                    vec2d v;
-                    s >> junk >> junk >> v.u >> v.v;
-                    v.v = 1.0f - v.v; // flip v
-                    texs.push_back(v);
-                }
-                else
-                {
-                    vec3d v;
-                    s >> junk >> v.x >> v.y >> v.z;
-                    verts.push_back(v);
-                }
-            }
-            else if (hasTexture && line[0] == 'u')
-            {
-                std::string materialName;
-                s >> materialName >> materialName; // skip "usemtl"
-                currentMaterial = materialName;
-                currentTexID = textureManager.getTextureID(currentMaterial);
-                //DebugLog("loaded boss");
-            }
-            else if (line[0] == 'f')
-            {
-                if (!hasTexture)
-                {
-                    int fIdx[3];
-                    s >> junk >> fIdx[0] >> fIdx[1] >> fIdx[2];
-                    t_mesh.tris.push_back({
-                        verts[fIdx[0] - 1],
-                        verts[fIdx[1] - 1],
-                        verts[fIdx[2] - 1],
-                        /* no tex coords, no texID */
-                        });
-                }
-                else
-                {
-                    s >> junk;
-                    std::string tokens[6];
-                    int nTokenCount = -1;
+                triangle tri;
+                int matID = shape.mesh.material_ids[f];
+                tri.texID = (matID >= 0 && matID < (int)matToTex.size())
+                          ? matToTex[matID] : 255;
 
-                    while (!s.eof())
+                for (int v = 0; v < 3; ++v)
+                {
+                    const auto& ix = shape.mesh.indices[idx + v];
+                    tri.p[v] = { attrib.vertices[3 * ix.vertex_index + 0],
+                                 attrib.vertices[3 * ix.vertex_index + 1],
+                                 attrib.vertices[3 * ix.vertex_index + 2] };
+                    if (ix.texcoord_index >= 0)
                     {
-                        char c = s.get();
-                        if (c == ' ' || c == '/')
-                            nTokenCount++;
-                        else
-                            tokens[nTokenCount].append(1, c);
+                        float u  = attrib.texcoords[2 * ix.texcoord_index + 0];
+                        float vt = attrib.texcoords[2 * ix.texcoord_index + 1];
+                        tri.t[v] = { u, 1.0f - vt };
                     }
-                    if (!tokens[nTokenCount].empty())
-                        tokens[nTokenCount].pop_back();
-
-                    triangle tri = {
-                        verts[stoi(tokens[0]) - 1],
-                        verts[stoi(tokens[2]) - 1],
-                        verts[stoi(tokens[4]) - 1],
-                        texs[stoi(tokens[1]) - 1],
-                        texs[stoi(tokens[3]) - 1],
-                        texs[stoi(tokens[5]) - 1],currentTexID
-                    };
-                    t_mesh.tris.push_back(tri);
                 }
+                mesh.tris.push_back(tri);
+                idx += 3;
             }
         }
 
-        meshes.push_back(std::move(t_mesh));
-        return (u8)(meshes.size() - 1);
+        meshes.push_back(std::move(mesh));
+        u8 meshID = (u8)(meshes.size() - 1);
+        meshNameToID[name] = meshID;
+        return meshID;
     }
 };
 
 internal void
-render_body(Body b, mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager, TextureManager* textureManager);
+render_body(Body& b, mat4x4& matView, MeshManager* meshManager, TextureManager* textureManager);
 
 
 class BodyManager
@@ -153,15 +133,22 @@ class BodyManager
     vector<Body> bodies;
 
 public:
-    bool CreateBody(string name, u8 meshID)
+    u8 CreateBody(string name, u8 meshID, vec3d pos = { 0,0,0 }, vec3d rot = { 0,0,0 }, vec3d scale = { 1,1,1 })
     {
-        bodies.emplace_back(name, meshID);
-        return true;
+        bodies.emplace_back(name, meshID, pos, rot, scale);
+        return (u8)(bodies.size() - 1);
     }
-    void render_all(mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager, TextureManager* textureManager)
+
+    Body* getBody(u8 id)
     {
-        for (Body b : bodies)
-            render_body(b, matWorld, matView, meshManager, textureManager);
+        if (id >= bodies.size()) return nullptr;
+        return &bodies[id];
+    }
+
+    void render_all(mat4x4& matView, MeshManager* meshManager, TextureManager* textureManager)
+    {
+        for (Body& b : bodies)
+            render_body(b, matView, meshManager, textureManager);
     }
 };
 

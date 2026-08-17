@@ -2,6 +2,33 @@ global_variable float render_scale = 0.01f;
 
 u32 palette[6] = {0xffff00, 0x00ffff, 0xff00ff, 0xff0000, 0x00ff00, 0x0000ff};
 
+/*
+inline u32 height_to_rgb(float h)
+{
+	float ma = 1.3f;
+	h = std::clamp(h, 0.f, ma*2.0f);
+
+	u8 r{}, g{}, b{};
+
+	if (h <= ma) {
+		float t = h/ma;
+		r = static_cast<uint8_t>(255 * (1.0f - t));
+		g = static_cast<uint8_t>(255 * t);
+		b = 0;
+	}
+	else {
+		float t = (h - ma)/ma;
+		r = 0;
+		g = static_cast<u8>(255 * (1.0f - t));
+		b = static_cast<u8>(255 * t);
+	}
+
+	return  (static_cast<u32>(r) << 16) |
+		(static_cast<u32>(g) << 8) |
+		(static_cast<u32>(b));
+}
+*/
+
 struct Texture
 {
 	vector<u32> img;
@@ -46,6 +73,7 @@ struct triangle
 	u8 texID = 255; //255 means no texture
 	u32    base = 0xffffff;   // default stays fine
 	u32    col;
+	float  lum = 1.0f;
 
 	triangle(const vec3d& a, const vec3d& b, const vec3d& c, u32 color = 0xffffff)
 		: p{ a, b, c }, base(color) {}
@@ -63,7 +91,14 @@ struct Mesh
 {
 	vector<triangle> tris;
 
-	/*bool LoadFromObjectFile(string sFilename)
+};
+
+/*
+struct mesh
+{
+	vector<triangle> tris;
+
+	bool LoadFromObjectFile(string sFilename)
 	{
 		int count = 0;
 		ifstream f(sFilename);
@@ -71,22 +106,22 @@ struct Mesh
 			return false;
 
 		vector<vec3d> verts;
-		while (!f.eof()) 
+		while (!f.eof())
 		{
 			char line[128];
 			f.getline(line, 128);
-			
+
 			strstream s;
 			s << line;
 
 			char junk;
-			if (line[0] == 'v') 
+			if (line[0] == 'v')
 			{
 				vec3d v;
 				s >> junk >> v.x >> v.y >> v.z;
 				verts.push_back(v);
 			}
-			
+
 			if (line[0] == 'f')
 			{
 				int f[3];
@@ -97,100 +132,26 @@ struct Mesh
 
 				float h = (v1.y + v2.y + v3.y) / 3.0f;
 				u32 col = 0xffffff;
+				//col = height_to_rgb(h);
 
 				tris.push_back(triangle(v1, v2, v3, col));
 			}
 		}
 		return true;
-	}*/
-	bool LoadFromObjectFile(string sFilename, bool bHasTexture = false)
-	{
-		ifstream f(sFilename);
-		if (!f.is_open())
-			return false;
-
-		// Local cache of verts
-		vector<vec3d> verts;
-		vector<vec2d> texs;
-
-		while (!f.eof())
-		{
-			char line[128];
-			f.getline(line, 128);
-
-			strstream s;
-			s << line;
-
-			char junk;
-
-			if (line[0] == 'v')
-			{
-				if (line[1] == 't')
-				{
-					vec2d v;
-					s >> junk >> junk >> v.u >> v.v;
-					// v is flipped in obj's
-					v.v = 1.0f - v.v;
-					texs.push_back(v);
-				}
-				else
-				{
-					vec3d v;
-					s >> junk >> v.x >> v.y >> v.z;
-					verts.push_back(v);
-				}
-			}
-
-			if (!bHasTexture)
-			{
-				if (line[0] == 'f')
-				{
-					int f[3];
-					s >> junk >> f[0] >> f[1] >> f[2];
-					tris.push_back({ verts[f[0] - 1], verts[f[1] - 1], verts[f[2] - 1] });
-				}
-			}
-			else
-			{
-				if (line[0] == 'f')
-				{
-					s >> junk;
-
-					string tokens[6];
-					int nTokenCount = -1;
-
-
-					while (!s.eof())
-					{
-						char c = s.get();
-						if (c == ' ' || c == '/')
-							nTokenCount++;
-						else
-							tokens[nTokenCount].append(1, c);
-					}
-
-					tokens[nTokenCount].pop_back();
-
-
-					tris.push_back({ verts[stoi(tokens[0]) - 1], verts[stoi(tokens[2]) - 1], verts[stoi(tokens[4]) - 1],
-						texs[stoi(tokens[1]) - 1], texs[stoi(tokens[3]) - 1], texs[stoi(tokens[5]) - 1] });
-
-				}
-
-			}
-		}
-		return true;
 	}
 };
+*/
 
 struct Body
 {
 	string name;
 	u8 meshID;
-	vec3d pos = { 0,0,0 };
-	//mat4x4 rot;
+	vec3d pos   = { 0,0,0 };
+	vec3d rot   = { 0,0,0 };
+	vec3d scale = { 1,1,1 };
 
-	Body(string n, u8 m) : name(n), meshID(m) {}
+	Body(string n, u8 m, vec3d p = { 0,0,0 }, vec3d r = { 0,0,0 }, vec3d s = { 1,1,1 })
+		: name(n), meshID(m), pos(p), rot(r), scale(s) {}
 };
 
 struct mat4x4
@@ -198,9 +159,11 @@ struct mat4x4
 	float m[4][4] = { 0 };
 };
 
+// Declared here because rotation() composes matrices before the definition below.
+mat4x4 operator*(const mat4x4& m1, const mat4x4& m2);
+
 internal u32
 get_color(const triangle& tri, float lum) {
-	if (lum <= 0) return 0x000000; // No light, fully black
 	if (lum > 1) lum = 1.0f;
 	// Extract RGB components
 	u8 r = ((u8)((tri.base >> 16) & 0xFF) * lum); // Max red (255) scaled by lum
@@ -212,51 +175,51 @@ get_color(const triangle& tri, float lum) {
 }
 
 
-internal vec3d
-Vector_Add(const vec3d& v1, const vec3d& v2)
+inline vec3d
+operator+(const vec3d& v1, const vec3d& v2)
 {
 	return { v1.x + v2.x, v1.y + v2.y, v1.z + v2.z };
 }
 
-internal vec3d
-Vector_Sub(const vec3d& v1, const vec3d& v2)
+inline vec3d
+operator-(const vec3d& v1, const vec3d& v2)
 {
 	return { v1.x - v2.x, v1.y - v2.y, v1.z - v2.z };
 }
 
-internal vec3d
-Vector_Mul(const vec3d& v1, float k)
+inline vec3d
+operator*(const vec3d& v1, float k)
 {
 	return { v1.x * k , v1.y * k , v1.z * k };
 }
 
-internal vec3d
-Vector_Div(const vec3d& v1, float k)
+inline vec3d
+operator/(const vec3d& v1, float k)
 {
 	return { v1.x / k , v1.y / k , v1.z / k };
 }
 
-internal float
-Vector_DotProduct(const vec3d& v1, const vec3d& v2)
+inline float
+dot(const vec3d& v1, const vec3d& v2)
 {
 	return v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
 }
 
-internal float
-Vector_Length(const vec3d& v)
+inline float
+length(const vec3d& v)
 {
-	return sqrtf(Vector_DotProduct(v, v));
+	return sqrtf(dot(v, v));
 }
 
-internal vec3d
-Vector_Normalize(const vec3d& v)
+inline vec3d
+normalize(const vec3d& v)
 {
-	float l = Vector_Length(v);
-	return { v.x / l, v.y / l, v.z / l };
+	float l = length(v);
+	return v / l;
 }
 
-internal vec3d
-Vector_CrossProduct(const vec3d& v1, const vec3d& v2)
+inline vec3d
+cross(const vec3d& v1, const vec3d& v2)
 {
 	vec3d v;
 	v.x = v1.y * v2.z - v1.z * v2.y;
@@ -265,8 +228,8 @@ Vector_CrossProduct(const vec3d& v1, const vec3d& v2)
 	return v;
 }
 
-internal vec3d 
-Matrix_MultiplyVector(const mat4x4 &m, const vec3d &i)
+inline vec3d
+operator*(const mat4x4 &m, const vec3d &i)
 {
 	vec3d v;
 	v.x = i.x * m.m[0][0] + i.y * m.m[1][0] + i.z * m.m[2][0] + i.w * m.m[3][0];
@@ -276,7 +239,7 @@ Matrix_MultiplyVector(const mat4x4 &m, const vec3d &i)
 	return v;
 }
 
-mat4x4 Matrix_MakeIdentity()
+mat4x4 identity()
 {
 	mat4x4 matrix;
 	matrix.m[0][0] = 1.0f;
@@ -286,7 +249,7 @@ mat4x4 Matrix_MakeIdentity()
 	return matrix;
 }
 
-mat4x4 Matrix_MakeRotationX(float fAngleRad)
+mat4x4 rotationX(float fAngleRad)
 {
 	mat4x4 matrix;
 	matrix.m[0][0] = 1.0f;
@@ -298,7 +261,7 @@ mat4x4 Matrix_MakeRotationX(float fAngleRad)
 	return matrix;
 }
 
-mat4x4 Matrix_MakeRotationY(float fAngleRad)
+mat4x4 rotationY(float fAngleRad)
 {
 	mat4x4 matrix;
 	matrix.m[0][0] = cosf(fAngleRad);
@@ -310,7 +273,7 @@ mat4x4 Matrix_MakeRotationY(float fAngleRad)
 	return matrix;
 }
 
-mat4x4 Matrix_MakeRotationZ(float fAngleRad)
+mat4x4 rotationZ(float fAngleRad)
 {
 	mat4x4 matrix;
 	matrix.m[0][0] = cosf(fAngleRad);
@@ -322,7 +285,7 @@ mat4x4 Matrix_MakeRotationZ(float fAngleRad)
 	return matrix;
 }
 
-mat4x4 Matrix_MakeTranslation(float x, float y, float z)
+mat4x4 translation(float x, float y, float z)
 {
 	mat4x4 matrix;
 	matrix.m[0][0] = 1.0f;
@@ -335,7 +298,26 @@ mat4x4 Matrix_MakeTranslation(float x, float y, float z)
 	return matrix;
 }
 
-mat4x4 Matrix_MakeProjection(float fFovDegrees, float fAspectRatio, float fNear, float fFar)
+mat4x4 translation(vec3d p) { return translation(p.x, p.y, p.z); }
+
+mat4x4 scale(float sx, float sy, float sz)
+{
+	mat4x4 matrix;
+	matrix.m[0][0] = sx;
+	matrix.m[1][1] = sy;
+	matrix.m[2][2] = sz;
+	matrix.m[3][3] = 1.0f;
+	return matrix;
+}
+
+mat4x4 scale(vec3d s) { return scale(s.x, s.y, s.z); }
+
+mat4x4 rotation(vec3d r)
+{
+	return rotationY(r.y) * rotationX(r.x) * rotationZ(r.z);
+}
+
+mat4x4 projection(float fFovDegrees, float fAspectRatio, float fNear, float fFar)
 {
 	float fFovRad = 1.0f / tanf(fFovDegrees * 0.5f / 180.0f * 3.14159f);
 	mat4x4 matrix;
@@ -348,7 +330,7 @@ mat4x4 Matrix_MakeProjection(float fFovDegrees, float fAspectRatio, float fNear,
 	return matrix;
 }
 
-mat4x4 Matrix_MultiplyMatrix(const mat4x4& m1, const mat4x4& m2)
+mat4x4 operator*(const mat4x4& m1, const mat4x4& m2)
 {
 	mat4x4 matrix;
 	for (int c = 0; c < 4; c++)
@@ -357,19 +339,19 @@ mat4x4 Matrix_MultiplyMatrix(const mat4x4& m1, const mat4x4& m2)
 	return matrix;
 }
 
-mat4x4 Matrix_PointAt(const vec3d& pos, const vec3d& target, const vec3d& up)
+mat4x4 pointAt(const vec3d& pos, const vec3d& target, const vec3d& up)
 {
 	// Calculate new forward direction
-	vec3d newForward = Vector_Sub(target, pos);
-	newForward = Vector_Normalize(newForward);
+	vec3d newForward = target - pos;
+	newForward = normalize(newForward);
 
 	// Calculate new Up direction
-	vec3d a = Vector_Mul(newForward, Vector_DotProduct(up, newForward));
-	vec3d newUp = Vector_Sub(up, a);
-	newUp = Vector_Normalize(newUp);
+	vec3d a = newForward * dot(up, newForward);
+	vec3d newUp = up - a;
+	newUp = normalize(newUp);
 
 	// New Right direction is easy, its just cross product
-	vec3d newRight = Vector_CrossProduct(newUp, newForward);
+	vec3d newRight = cross(newUp, newForward);
 
 	// Construct Dimensioning and Translation Matrix	
 	mat4x4 matrix;
@@ -381,7 +363,7 @@ mat4x4 Matrix_PointAt(const vec3d& pos, const vec3d& target, const vec3d& up)
 
 }
 
-mat4x4 Matrix_QuickInverse(const mat4x4& m) // Only for Rotation/Translation Matrices
+mat4x4 quickInverse(const mat4x4& m) // Only for Rotation/Translation Matrices
 {
 	mat4x4 matrix;
 	matrix.m[0][0] = m.m[0][0]; matrix.m[0][1] = m.m[1][0]; matrix.m[0][2] = m.m[2][0]; matrix.m[0][3] = 0.0f;
@@ -394,28 +376,27 @@ mat4x4 Matrix_QuickInverse(const mat4x4& m) // Only for Rotation/Translation Mat
 	return matrix;
 }
 
-vec3d Vector_IntersectPlane(vec3d& plane_p, vec3d& plane_n, vec3d& lineStart, vec3d& lineEnd, float &t)
+vec3d intersectPlane(vec3d& plane_p, vec3d& plane_n, vec3d& lineStart, vec3d& lineEnd, float &t)
 {
-	plane_n = Vector_Normalize(plane_n);
-	float plane_d = -Vector_DotProduct(plane_n, plane_p);
-	float ad = Vector_DotProduct(lineStart, plane_n);
-	float bd = Vector_DotProduct(lineEnd, plane_n);
+	plane_n = normalize(plane_n);
+	float plane_d = -dot(plane_n, plane_p);
+	float ad = dot(lineStart, plane_n);
+	float bd = dot(lineEnd, plane_n);
 	t = (-plane_d - ad) / (bd - ad);
-	vec3d lineStartToEnd = Vector_Sub(lineEnd, lineStart);
-	vec3d lineToIntersect = Vector_Mul(lineStartToEnd, t);
-	return Vector_Add(lineStart, lineToIntersect);
+	vec3d lineStartToEnd = lineEnd - lineStart;
+	vec3d lineToIntersect = lineStartToEnd * t;
+	return lineStart + lineToIntersect;
 }
 
-int Triangle_ClipAgainstPlane(vec3d plane_p, vec3d plane_n, triangle& in_tri, triangle& out_tri1, triangle& out_tri2)
+int clipAgainstPlane(vec3d plane_p, vec3d plane_n, triangle& in_tri, triangle& out_tri1, triangle& out_tri2)
 {
 	// Make sure plane normal is indeed normal
-	plane_n = Vector_Normalize(plane_n);
+	plane_n = normalize(plane_n);
 
 	// Return signed shortest distance from point to plane, plane normal must be normalised
 	auto dist = [&](vec3d& p)
 	{
-		vec3d n = Vector_Normalize(p);
-		return (plane_n.x * p.x + plane_n.y * p.y + plane_n.z * p.z - Vector_DotProduct(plane_n, plane_p));
+		return dot(plane_n, p) - dot(plane_n, plane_p);
 	};
 
 	// Create two temporary storage arrays to classify points either side of plane
@@ -475,7 +456,9 @@ int Triangle_ClipAgainstPlane(vec3d plane_p, vec3d plane_n, triangle& in_tri, tr
 		// the plane, the triangle simply becomes a smaller triangle
 
 		// Copy appearance info to new triangle
-		out_tri1.col = in_tri.col;
+		out_tri1.col   = in_tri.col;
+		out_tri1.texID = in_tri.texID;
+		out_tri1.lum   = in_tri.lum;
 		//out_tri1.col = 0x0000ff;
 
 		//out_tri1.sym = in_tri.sym;
@@ -487,12 +470,12 @@ int Triangle_ClipAgainstPlane(vec3d plane_p, vec3d plane_n, triangle& in_tri, tr
 		// but the two new points are at the locations where the 
 		// original sides of the triangle (lines) intersect with the plane
 		float t;
-		out_tri1.p[1] = Vector_IntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0], t);
+		out_tri1.p[1] = intersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0], t);
 		out_tri1.t[1].u = t * (outside_tex[0]->u - inside_tex[0]->u) + inside_tex[0]->u;
 		out_tri1.t[1].v = t * (outside_tex[0]->v - inside_tex[0]->v) + inside_tex[0]->v;
 		out_tri1.t[1].w = t * (outside_tex[0]->w - inside_tex[0]->w) + inside_tex[0]->w;
 
-		out_tri1.p[2] = Vector_IntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[1], t);
+		out_tri1.p[2] = intersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[1], t);
 		out_tri1.t[2].u = t * (outside_tex[1]->u - inside_tex[0]->u) + inside_tex[0]->u;
 		out_tri1.t[2].v = t * (outside_tex[1]->v - inside_tex[0]->v) + inside_tex[0]->v;
 		out_tri1.t[2].w = t * (outside_tex[1]->w - inside_tex[0]->w) + inside_tex[0]->w;
@@ -507,9 +490,13 @@ int Triangle_ClipAgainstPlane(vec3d plane_p, vec3d plane_n, triangle& in_tri, tr
 		// represent a quad with two new triangles
 
 		// Copy appearance info to new triangles
-		out_tri1.col = in_tri.col;
+		out_tri1.col   = in_tri.col;
+		out_tri1.texID = in_tri.texID;
+		out_tri1.lum   = in_tri.lum;
 		//out_tri1.col = 0xff0000;
-		out_tri2.col = in_tri.col;
+		out_tri2.col   = in_tri.col;
+		out_tri2.texID = in_tri.texID;
+		out_tri2.lum   = in_tri.lum;
 		//out_tri2.col = 0x00ff00;
 
 		out_tri1.p[0] = *inside_points[0];
@@ -518,7 +505,7 @@ int Triangle_ClipAgainstPlane(vec3d plane_p, vec3d plane_n, triangle& in_tri, tr
 		out_tri1.t[1] = *inside_tex[1];
 
 		float t;
-		out_tri1.p[2] = Vector_IntersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0], t);
+		out_tri1.p[2] = intersectPlane(plane_p, plane_n, *inside_points[0], *outside_points[0], t);
 		out_tri1.t[2].u = t * (outside_tex[0]->u - inside_tex[0]->u) + inside_tex[0]->u;
 		out_tri1.t[2].v = t * (outside_tex[0]->v - inside_tex[0]->v) + inside_tex[0]->v;
 		out_tri1.t[2].w = t * (outside_tex[0]->w - inside_tex[0]->w) + inside_tex[0]->w;
@@ -530,12 +517,14 @@ int Triangle_ClipAgainstPlane(vec3d plane_p, vec3d plane_n, triangle& in_tri, tr
 		out_tri2.t[0] = *inside_tex[1];
 		out_tri2.p[1] = out_tri1.p[2];
 		out_tri2.t[1] = out_tri1.t[2];
-		out_tri2.p[2] = Vector_IntersectPlane(plane_p, plane_n, *inside_points[1], *outside_points[0], t);
+		out_tri2.p[2] = intersectPlane(plane_p, plane_n, *inside_points[1], *outside_points[0], t);
 		out_tri2.t[2].u = t * (outside_tex[0]->u - inside_tex[1]->u) + inside_tex[1]->u;
 		out_tri2.t[2].v = t * (outside_tex[0]->v - inside_tex[1]->v) + inside_tex[1]->v;
 		out_tri2.t[2].w = t * (outside_tex[0]->w - inside_tex[1]->w) + inside_tex[1]->w;
 		return 2; // Return two newly formed triangles which form a quad
 	}
+
+	return 0;
 }
 
 
@@ -555,15 +544,18 @@ internal void clear_screen(u32 color)
 		}
 		
 }
-/*internal void
-clear_screen(u32 color) {
+
+/*
+Legacy framebuffer-gradient experiment. Kept disabled for reference.
+internal void clear_screen(u32 color) {
 	u32* pixel = (u32*)render_state.memory;
 	for (int y = 0; y < render_state.height; y++) {
 		for (int x = 0; x < render_state.width; x++) {
-			*pixel++ = color + y/10;
+			*pixel++ = color + y / 10;
 		}
 	}
-}*/
+}
+*/
 
 internal void 
 draw_rect_in_pixels(int x0, int y0, int x1, int y1, u32 color) {
@@ -722,13 +714,17 @@ draw_image(Texture &tex)
 		}
 	}
 }
-internal void 
+internal void
 texture_triangle(
 	int x1, int y1, float u1, float v1, float w1,
 	int x2, int y2, float u2, float v2, float w2,
 	int x3, int y3, float u3, float v3, float w3,
-	Texture* tex)
+	Texture* tex, float lum)
 {
+	int iLum = (int)(lum * 256.0f);
+	if (iLum > 256) iLum = 256;
+	if (iLum < 0)   iLum = 0;
+
 	//OutputDebugStringA("main function CALLED\n");
 	// Sort vertices by y
 	if (y2 < y1) { swap(y1, y2); swap(x1, x2); swap(u1, u2); swap(v1, v2); swap(w1, w2); }
@@ -791,10 +787,14 @@ texture_triangle(
 
 				if (tex_w > pDepthBuffer[i*render_state.width+j])
 				{
-					put_pixel(j, i, tex->sample(tex_u / tex_w, tex_v / tex_w));
+					u32 c = tex->sample(tex_u / tex_w, tex_v / tex_w);
+					u32 r = (((c >> 16) & 0xFF) * iLum) >> 8;
+					u32 g = (((c >>  8) & 0xFF) * iLum) >> 8;
+					u32 b = (( c        & 0xFF) * iLum) >> 8;
+					put_pixel(j, i, (r << 16) | (g << 8) | b);
 					pDepthBuffer[i * render_state.width + j] = tex_w;
 				}
-				
+
 				t += tstep;
 			}
 		}
@@ -841,7 +841,11 @@ texture_triangle(
 				
 				if (tex_w > pDepthBuffer[i * render_state.width + j])
 				{
-					put_pixel(j, i, tex->sample(tex_u / tex_w, tex_v / tex_w));
+					u32 c = tex->sample(tex_u / tex_w, tex_v / tex_w);
+					u32 r = (((c >> 16) & 0xFF) * iLum) >> 8;
+					u32 g = (((c >>  8) & 0xFF) * iLum) >> 8;
+					u32 b = (( c        & 0xFF) * iLum) >> 8;
+					put_pixel(j, i, (r << 16) | (g << 8) | b);
 					pDepthBuffer[i * render_state.width + j] = tex_w;
 				}
 
@@ -856,6 +860,5 @@ inline void texture_triangle(const triangle& t, Texture* tex) {
 		t.p[0].x, t.p[0].y, t.t[0].u, t.t[0].v, t.t[0].w,
 		t.p[1].x, t.p[1].y, t.t[1].u, t.t[1].v, t.t[1].w,
 		t.p[2].x, t.p[2].y, t.t[2].u, t.t[2].v, t.t[2].w,
-		tex
-	);
+		tex, t.lum);
 }

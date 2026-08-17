@@ -2,29 +2,38 @@
 #define pressed(b) (input->buttons[b].is_down && input->buttons[b].changed)
 #define released(b) (!input->buttons[b].is_down && input->buttons[b].changed)
 
+float cursorx=0, cursory=0;
+
+/*
 float player_1_p, player_1_dp, player_2_p, player_2_dp;
 float arena_half_size_x=85, arena_half_size_y=45;
 float player_half_size_x = 2.5, player_half_size_y = 12;
 float ball_speed=150,ball_p_x, ball_p_y, ball_dp_x=ball_speed, ball_dp_y;
-float cursorx=0, cursory=0;
 
-Mesh t_mesh;
+mesh meshCube;
+*/
+
 mat4x4 matProj;
 vec3d vCamera;
 vec3d vLookDir;
 float fYaw;
-float fTheta;
 float fPitch;
 
+/*
+Legacy single-mesh animation and direct texture-loading experiment. The active
+path now stores transforms on Body and loads textures through TextureManager.
+float fTheta;
 Texture tex;
 unsigned char* img;
+*/
 
 Light gLights[] = {
-    { Vector_Normalize({  0.0f,  0.0f, -1.0f }), 1.0f },  // key light
-    { Vector_Normalize({ 0.0f, 1.0f, 1.0f }), 0.2f },  // fill light
-    { Vector_Normalize({  -1.0f,  0.0f, -1.0f }), 0.3f }   // rim light
+    { normalize({  0.0f,  0.0f, -1.0f }), 1.0f },
+    { normalize({ 0.0f, 1.0f, 1.0f }), 0.2f },
+    { normalize({  -1.0f,  0.0f, -1.0f }), 0.3f }
 };
 
+/*
 internal void
 simulate_player(float* p, float* dp, float ddp, float dt) {
 	ddp -= *dp * 10.f;
@@ -40,57 +49,15 @@ simulate_player(float* p, float* dp, float ddp, float dt) {
 		*dp = 0;
 	}
 }
+*/
 
 internal void
-render_body(Body b, mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager, TextureManager* textureManager) {
-    /*clear_screen(0x000000);
-    //draw_image(tex);
-	cursorx += 0.1 * (input->cursor_pos.x - cursor_origin.x);
-	cursory -= 0.1*(input->cursor_pos.y-cursor_origin.y);
-	if (is_down(BUTTON_UP)) vCamera.y += 8.0f * dt;
-	if (is_down(BUTTON_DOWN)) vCamera.y -= 8.0f * dt;
-	if (is_down(BUTTON_LEFT)) vCamera.x += 8.0f * dt;
-	if (is_down(BUTTON_RIGHT)) vCamera.x -= 8.0f * dt;
+render_body(Body& b, mat4x4& matView, MeshManager* meshManager, TextureManager* textureManager) {
+    Mesh* mesh = meshManager->getMesh(b.meshID);
+    if (!mesh) return;
 
-	vec3d vForward = Vector_Mul(vLookDir, 8.0f * dt);
+    mat4x4 matWorld = scale(b.scale) * rotation(b.rot) * translation(b.pos);
 
-	if (is_down(BUTTON_W)) vCamera = Vector_Add(vCamera, vForward);
-	if (is_down(BUTTON_S)) vCamera = Vector_Sub(vCamera, vForward);
-	
-	if (is_down(BUTTON_A)) fYaw += 2.0f * dt;
-	if (is_down(BUTTON_D)) fYaw -= 2.0f * dt;
-    fYaw -= 0.01f *(input->cursor_pos.x - cursor_origin.x);
-    fPitch += 0.01f * (input->cursor_pos.y - cursor_origin.y);
-    fPitch = std::clamp(fPitch, -1.5f, 1.5f);
-	mat4x4 matRotZ, matRotX;
-	//fTheta += 1.0f * dt;
-
-	matRotZ = Matrix_MakeRotationZ(fTheta * 0.5f);
-	matRotX = Matrix_MakeRotationX(fTheta);
-
-	mat4x4 matTrans;
-	matTrans = Matrix_MakeTranslation(0.0f, 0.0f, 3.0f);
-
-	mat4x4 matWorld;
-	matWorld = Matrix_MakeIdentity();	// Form World Matrix
-	matWorld = Matrix_MultiplyMatrix(matRotZ, matRotX); // Transform by rotation
-	matWorld = Matrix_MultiplyMatrix(matWorld, matTrans); // Transform by translation
-
-
-	//vLookDir = { 0, 0, 1 };
-	vec3d vUp = { 0, 1, 0 };
-	vec3d vTarget = { 0, 0, 1 };
-    mat4x4 matPitch = Matrix_MakeRotationX(fPitch);
-    mat4x4 matYaw = Matrix_MakeRotationY(fYaw);
-    mat4x4 matCameraRot = Matrix_MultiplyMatrix(matPitch, matYaw);
-	vLookDir = Matrix_MultiplyVector(matCameraRot, vTarget);
-	vTarget = Vector_Add(vCamera, vLookDir);
-
-	mat4x4 matCamera = Matrix_PointAt(vCamera, vTarget, vUp);
-
-	mat4x4 matView = Matrix_QuickInverse(matCamera);*/
-
-    t_mesh = meshManager->getMesh(b.meshID);
     vector<triangle> vecTrianglesToRaster;
     
 #pragma omp parallel
@@ -98,46 +65,48 @@ render_body(Body b, mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager,
         vector<triangle> localList;
 
 #pragma omp for schedule(dynamic)
-        for (int i = 0; i < (int)t_mesh.tris.size(); ++i)
+        for (int i = 0; i < (int)mesh->tris.size(); ++i)
         {
-            const triangle& tri = t_mesh.tris[i];
+            const triangle& tri = mesh->tris[i];
 
             triangle triProjected{}, triTransformed{}, triViewed{};
 
-            triTransformed.p[0] = Matrix_MultiplyVector(matWorld, tri.p[0]);
-            triTransformed.p[1] = Matrix_MultiplyVector(matWorld, tri.p[1]);
-            triTransformed.p[2] = Matrix_MultiplyVector(matWorld, tri.p[2]);
-            triTransformed.base = tri.base;
+            triTransformed.p[0] = matWorld * tri.p[0];
+            triTransformed.p[1] = matWorld * tri.p[1];
+            triTransformed.p[2] = matWorld * tri.p[2];
+            triTransformed.base  = tri.base;
+            triTransformed.texID = tri.texID;
             triTransformed.t[0] = tri.t[0];
             triTransformed.t[1] = tri.t[1];
             triTransformed.t[2] = tri.t[2];
 
-            vec3d line1 = Vector_Sub(triTransformed.p[1], triTransformed.p[0]);
-            vec3d line2 = Vector_Sub(triTransformed.p[2], triTransformed.p[0]);
-            vec3d normal = Vector_Normalize(Vector_CrossProduct(line1, line2));
-            vec3d vCameraRay = Vector_Sub(triTransformed.p[0], vCamera);
+            vec3d line1 = triTransformed.p[1] - triTransformed.p[0];
+            vec3d line2 = triTransformed.p[2] - triTransformed.p[0];
+            vec3d normal = normalize(cross(line1, line2));
+            vec3d vCameraRay = triTransformed.p[0] - vCamera;
 
-            if (Vector_DotProduct(normal, vCameraRay) < 0.0f)
+            if (dot(normal, vCameraRay) < 0.0f)
             {
                 float totalLum = 0.0f;
                 for (int i=0;i<3;i++)
                 {
-                    float dp = max(0.0f, Vector_DotProduct(normal, gLights[i].dir));
+                    float dp = max(0.0f, dot(normal, gLights[i].dir));
                     totalLum += dp * gLights[i].intensity;
                 }
-                //vec3d light_direction = { cursorx * 0.03f, cursory * 0.03f, -1.0f };
-                //light_direction = Vector_Normalize(light_direction);
-                //totalLum = max(0.1f, Vector_DotProduct(light_direction, normal));
+                totalLum = max(0.15f, totalLum);
                 triTransformed.col = get_color(triTransformed, totalLum);
+                triTransformed.lum = totalLum;
                 //triTransformed.col = triTransformed.base;
-                triViewed.p[0] = Matrix_MultiplyVector(matView, triTransformed.p[0]);
-                triViewed.p[1] = Matrix_MultiplyVector(matView, triTransformed.p[1]);
-                triViewed.p[2] = Matrix_MultiplyVector(matView, triTransformed.p[2]);
+                triViewed.p[0] = matView * triTransformed.p[0];
+                triViewed.p[1] = matView * triTransformed.p[1];
+                triViewed.p[2] = matView * triTransformed.p[2];
                 triViewed.t[0] = triTransformed.t[0];
                 triViewed.t[1] = triTransformed.t[1];
                 triViewed.t[2] = triTransformed.t[2];
+                triViewed.texID = triTransformed.texID;
+                triViewed.lum   = triTransformed.lum;
                 triangle clipped[2];
-                int nClipped = Triangle_ClipAgainstPlane(
+                int nClipped = clipAgainstPlane(
                     { 0.0f, 0.0f, 0.1f }, { 0.0f, 0.0f, 1.0f },
                     triViewed, clipped[0], clipped[1]);
                 // We may end up with multiple triangles form the clip, so project as
@@ -145,10 +114,12 @@ render_body(Body b, mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager,
                 for (int n = 0; n < nClipped; ++n)
                 {
                     // Project triangles from 3D --> 2D
-                    triProjected.p[0] = Matrix_MultiplyVector(matProj, clipped[n].p[0]);
-                    triProjected.p[1] = Matrix_MultiplyVector(matProj, clipped[n].p[1]);
-                    triProjected.p[2] = Matrix_MultiplyVector(matProj, clipped[n].p[2]);
-                    triProjected.col = triTransformed.col;
+                    triProjected.p[0] = matProj * clipped[n].p[0];
+                    triProjected.p[1] = matProj * clipped[n].p[1];
+                    triProjected.p[2] = matProj * clipped[n].p[2];
+                    triProjected.col   = triTransformed.col;
+                    triProjected.texID = clipped[n].texID;
+                    triProjected.lum   = clipped[n].lum;
                     
                     triProjected.t[0] = clipped[n].t[0];
 					triProjected.t[1] = clipped[n].t[1];
@@ -167,14 +138,14 @@ render_body(Body b, mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager,
 					triProjected.t[1].w = 1.0f / triProjected.p[1].w;
 					triProjected.t[2].w = 1.0f / triProjected.p[2].w;
 
-                    triProjected.p[0] = Vector_Div(triProjected.p[0], triProjected.p[0].w);
-                    triProjected.p[1] = Vector_Div(triProjected.p[1], triProjected.p[1].w);
-                    triProjected.p[2] = Vector_Div(triProjected.p[2], triProjected.p[2].w);
+                    triProjected.p[0] = triProjected.p[0] / triProjected.p[0].w;
+                    triProjected.p[1] = triProjected.p[1] / triProjected.p[1].w;
+                    triProjected.p[2] = triProjected.p[2] / triProjected.p[2].w;
 
                     vec3d vOffsetView = { 1.0f, 1.0f, 0.0f };
                     for (int k = 0; k < 3; ++k)
                     {
-                        triProjected.p[k] = Vector_Add(triProjected.p[k], vOffsetView);
+                        triProjected.p[k] = triProjected.p[k] + vOffsetView;
                         triProjected.p[k].x *= 0.5f * render_state.width;
                         triProjected.p[k].y *= 0.5f * render_state.height;
                     }
@@ -199,8 +170,6 @@ render_body(Body b, mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager,
             return z1 > z2;
         });*/
 
-    for (int i = 0; i < render_state.width * render_state.height; i++) pDepthBuffer[i] = 0.0f;
-    
     for (auto& triToRaster : vecTrianglesToRaster)
     {
         triangle clipped[2];
@@ -219,10 +188,10 @@ render_body(Body b, mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager,
                 int nTrisToAdd = 0;
                 switch (p)
                 {
-                case 0: nTrisToAdd = Triangle_ClipAgainstPlane({ 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, test, clipped[0], clipped[1]); break;
-                case 1: nTrisToAdd = Triangle_ClipAgainstPlane({ 0.0f, (float)render_state.height - 1, 0.0f }, { 0.0f, -1.0f, 0.0f }, test, clipped[0], clipped[1]); break;
-                case 2: nTrisToAdd = Triangle_ClipAgainstPlane({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, test, clipped[0], clipped[1]); break;
-                case 3: nTrisToAdd = Triangle_ClipAgainstPlane({ (float)render_state.width - 1, 0.0f, 0.0f }, { -1.0f, 0.0f, 0.0f }, test, clipped[0], clipped[1]); break;
+                case 0: nTrisToAdd = clipAgainstPlane({ 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, test, clipped[0], clipped[1]); break;
+                case 1: nTrisToAdd = clipAgainstPlane({ 0.0f, (float)render_state.height - 1, 0.0f }, { 0.0f, -1.0f, 0.0f }, test, clipped[0], clipped[1]); break;
+                case 2: nTrisToAdd = clipAgainstPlane({ 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, test, clipped[0], clipped[1]); break;
+                case 3: nTrisToAdd = clipAgainstPlane({ (float)render_state.width - 1, 0.0f, 0.0f }, { -1.0f, 0.0f, 0.0f }, test, clipped[0], clipped[1]); break;
                 }
 
                 for (int w = 0; w < nTrisToAdd; ++w)
@@ -232,9 +201,11 @@ render_body(Body b, mat4x4& matWorld, mat4x4& matView, MeshManager* meshManager,
         }
         for (auto& t : listTriangles)
         {
-            texture_triangle(t, textureManager->getTexture(t.texID));
-            //fill_triangle(t.p[0].x, t.p[0].y, t.p[1].x, t.p[1].y, t.p[2].x, t.p[2].y, t.col);
-            //draw_triangle_new(t.p[0].x, t.p[0].y, t.p[1].x, t.p[1].y, t.p[2].x, t.p[2].y, 0xffffff, 2);
+            Texture* tex = textureManager->getTexture(t.texID);
+            if (!tex)
+                fill_triangle(t.p[0].x, t.p[0].y, t.p[1].x, t.p[1].y, t.p[2].x, t.p[2].y, t.col);
+            else
+                texture_triangle(t, tex);
         }
     }
     //draw_rect(cursorx, cursory, 1.0f, 1.0f, 0xffffff);
